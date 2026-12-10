@@ -2,7 +2,7 @@
 
 ## Job to be done
 
-Prepare an atomic Token-2022 create, mint, and revoke transaction plan.
+Turn `key: value` lines about a token into a hashed JSON record with a fixed Token-2022 step-name list, and show how it sizes against the 4,096-byte Solana transaction v1 limit. It does not create a mint, build a transaction or send anything.
 
 ## User flow
 

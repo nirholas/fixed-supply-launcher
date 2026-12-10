@@ -1,53 +1,88 @@
 # Fixed Supply Launcher
 
-<!-- three.ws:badges -->
-[![GitHub stars](https://img.shields.io/github/stars/nirholas/fixed-supply-launcher?style=flat&logo=github)](https://github.com/nirholas/fixed-supply-launcher/stargazers) [![Last commit](https://img.shields.io/github/last-commit/nirholas/fixed-supply-launcher?style=flat)](https://github.com/nirholas/fixed-supply-launcher/commits) [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen?style=flat)](https://github.com/nirholas/fixed-supply-launcher/pulls) [![AI agent friendly](https://img.shields.io/badge/AI%20agents-AGENTS.md%20%2B%20llms.txt-6d5dfc?style=flat)](https://github.com/nirholas/fixed-supply-launcher/blob/HEAD/AGENTS.md)
-<!-- /three.ws:badges -->
+Fixed Supply Launcher (the `fixed-supply-launcher` repository) is a static browser tool that turns `key: value` lines about a token (the built-in example has name, symbol, supply, decimals and fixedSupply) into a SHA-256 hashed JSON record carrying a fixed list of four Token-2022 step names, and measures it against the 4,096-byte Solana transaction v1 limit (legacy transactions cap at 1,232 bytes).
 
+Open it at https://nirholas.github.io/fixed-supply-launcher/. Everything runs in your browser: no server, no account, no analytics, no key custody.
 
-Prepare an atomic Token-2022 create, mint, and revoke transaction plan.
+Despite the name, it does not launch a token or build a transaction. There is no Solana library, instruction, signer or RPC call in the code. The output `atomicPlan` is the same four labels (`createMint`, `createATA`, `mintTo`, `setAuthority`) for every input, and your `supply`, `decimals` and `fixedSupply` lines are only copied into a `token2022` object, not used to compute anything.
 
-## Why this exists
+## What it does
 
-Solana transaction v1 raises the maximum transaction size from 1,232 to 4,096 bytes. Fixed Supply Launcher explores a focused consumer use of that space while making the wire budget visible.
+1. You edit a text box. One `key: value` (or `key=value`) per line. The default is:
 
-## Working features
+   ```
+   name: First Culture Coin
+   symbol: FIRST
+   supply: 1000000
+   decimals: 6
+   fixedSupply: true
+   ```
+2. **Generate payload** returns a JSON envelope with `protocol: "txv1-labs/1"`, `product`, `type` (`token`), a `createdAt` timestamp, `contentHash` (SHA-256 of your trimmed input text, via Web Crypto), and your lines as a `token2022` object, plus `atomicPlan`, a fixed list of four step names (`createMint`, `createATA`, `mintTo`, `setAuthority`) that is the same for every input. Values are copied as typed: nothing is checked against the Token-2022 program and no instruction is built.
+3. The meter shows the JSON's UTF-8 size, how many v1 transactions it would need (size plus a fixed 320-byte overhead allowance, in 4,096-byte units), and how many fewer that is than legacy (size plus 220 bytes, in 1,232-byte units). These are fixed heuristics, not a serialized transaction.
+4. **Copy** puts the JSON on the clipboard. **Download** saves it as `fixed-supply-launcher-payload.json`.
+5. **Connect wallet** finds a Wallet Standard wallet, connects it, and labels the button with a shortened address and `v1` or `no v1`, from the `supportedTransactionVersions` of that wallet's `solana:signAndSendTransaction` feature. It never asks for a signature. With no wallet installed it prints "No Wallet Standard wallet detected" under the output.
 
-- Responsive monochrome product UI with deterministic payload generation
-- Live UTF-8 byte meter, v1 fit estimate, and legacy transaction comparison
-- Wallet Standard discovery and v1 capability reporting
-- Copy and download flows with no server, account, analytics, or custody
-- Dependency-free production build and Cloudflare Workers static configuration
-- Product contract test, security headers, security policy, and architecture docs
+It does not create a mint, mint supply, revoke an authority, build or simulate a transaction, sign, or send anything. The output is an artifact for you or another program to use.
 
-## Status
+## Run locally
 
-This is a functional product prototype, not an audited transaction broadcaster. It intentionally stops at payload generation so users cannot mistake experimental sizing logic for a reviewed signing flow. Integrate the generated artifact with [First](https://github.com/nirholas/first-onchain) or a reviewed `@solana/kit >= 8` v1 sender.
-
-## Run
+Needs Node (CI runs 22) for the test and build, and Python 3 for the dev server.
 
 ```bash
-npm test
-npm run build
-npm run dev
+git clone https://github.com/nirholas/fixed-supply-launcher
+cd fixed-supply-launcher
+npm test          # checks concept.json and app.js and the key=value parser
+npm run build     # copies index.html, app.js, styles.css, _headers into dist/
+npm run dev       # python3 -m http.server 4173, then open http://localhost:4173
 ```
 
-Open http://localhost:4173. To deploy after authenticating Wrangler, run `npm run deploy`.
+`npm run deploy` builds and runs `wrangler deploy` (Cloudflare Workers static assets, config in `wrangler.jsonc`); it needs an authenticated Wrangler and `npm install` for the dev dependency. The public copy above is served by GitHub Pages straight from the repository root.
 
-## Transaction v1 rules
+## FAQ
 
-- Use transaction version 1 to access the 4,096-byte ceiling.
-- Set compute-unit and loaded-accounts-data-size limits explicitly; v1 defaults both to zero.
-- Check `supportedTransactionVersions.has(1)` before asking a wallet to sign.
-- Readers must set `maxSupportedTransactionVersion: 1`.
-- Read sponsor and indexer limits from `transactionConfig`, not Compute Budget instructions.
-- V1 supports 64 inline addresses, rejects duplicates, and does not use address lookup tables.
+### What is Fixed Supply Launcher?
 
-See [docs/PRODUCT.md](docs/PRODUCT.md) for product boundaries and extension points.
+A single-page tool (`index.html`, `app.js`, `styles.css`, no dependencies) that records token parameters and a fixed list of step labels as a hashed JSON object and shows how it sizes against Solana transaction v1.
+
+### Does it create, mint or revoke a Token-2022 token?
+
+No. The code has no network access, wallet signing or program instructions. `Connect wallet` only connects and reports v1 support. The four `atomicPlan` entries are names, not instructions, so there is nothing to submit.
+
+### Is the plan atomic?
+
+The output field is named `atomicPlan` and lists four step names in that order. Nothing in this repository assembles them into one transaction, so atomic execution is neither enforced nor tested here.
+
+### Do my supply and decimals change the plan?
+
+No. They are copied into `token2022` as text and change the content hash and the byte size, but not `atomicPlan`. A value such as `supply: 1000000` is not parsed as a number or checked against `decimals`.
+
+### Is the output deterministic?
+
+The `contentHash` is: it is the SHA-256 of your trimmed input text, so the same text always gives the same hash. The JSON as a whole is not, because it includes a `createdAt` timestamp.
+
+### What input format does it accept?
+
+One field per line. Each line is split at its first `:` or `=`, so values can contain further colons or equals signs (a URL such as `endpoint: https://host:8443/x` stays whole). Lines with no separator are left out of the `token2022` object (they still count toward the content hash), and a repeated key keeps its last value.
+
+### How accurate is the size estimate?
+
+It is a rule of thumb. The tool measures the JSON text and adds a fixed 320 bytes (v1) or 220 bytes (legacy) for signatures and overhead. Wallets can change a transaction after you build it, so treat the result as a rough check, not a guarantee.
+
+### Does it sign or send anything?
+
+No. Connect wallet only connects through Wallet Standard and reads which transaction versions the wallet supports. There is no signing or sending code in the repository.
+
+### What is Solana transaction v1?
+
+A transaction format specified in [SIMD-0385](https://github.com/solana-foundation/solana-improvement-documents/blob/main/proposals/0385-transaction-v1.md): version byte 129 (`0x81`), up to 4,096 bytes (legacy: 1,232), up to 64 accounts, and no address lookup tables. This page's "0x81 discriminator" figure is that version byte.
+
+### Can I use it in production?
+
+Not as a sender. It is an unaudited prototype that stops at payload generation. See [docs/PRODUCT.md](docs/PRODUCT.md).
 
 ## License
 
-MIT
+MIT. See [LICENSE](LICENSE).
 
 ## Star History
 
@@ -58,7 +93,7 @@ MIT
 
 If fixed-supply-launcher saves you time, **[star it on GitHub](https://github.com/nirholas/fixed-supply-launcher)**. Stars are how other developers and AI agents find the repositories worth trusting, and they cost you one click.
 
-Know someone who would use it? [Post on X](https://twitter.com/intent/tweet?text=fixed-supply-launcher%3A%20Prepare%20an%20atomic%20Token-2022%20create%2C%20mint%2C%20and%20revoke%20transaction%20plan&url=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher) · [Share on Bluesky](https://bsky.app/intent/compose?text=fixed-supply-launcher%3A%20Prepare%20an%20atomic%20Token-2022%20create%2C%20mint%2C%20and%20revoke%20transaction%20plan%20https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher) · [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher) · [Submit to Hacker News](https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher&t=fixed-supply-launcher%3A%20Prepare%20an%20atomic%20Token-2022%20create%2C%20mint%2C%20and%20revoke%20transaction%20plan) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher&title=fixed-supply-launcher%3A%20Prepare%20an%20atomic%20Token-2022%20create%2C%20mint%2C%20and%20revoke%20transaction%20plan)
+Know someone who would use it? [Post on X](https://twitter.com/intent/tweet?text=fixed-supply-launcher%3A%20Hash%20token%20parameters%20into%20a%20JSON%20record%20with%20a%20fixed%20Token-2022%20step%20list&url=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher) · [Share on Bluesky](https://bsky.app/intent/compose?text=fixed-supply-launcher%3A%20Hash%20token%20parameters%20into%20a%20JSON%20record%20with%20a%20fixed%20Token-2022%20step%20list%20https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher) · [Share on LinkedIn](https://www.linkedin.com/sharing/share-offsite/?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher) · [Submit to Hacker News](https://news.ycombinator.com/submitlink?u=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher&t=fixed-supply-launcher%3A%20Hash%20token%20parameters%20into%20a%20JSON%20record%20with%20a%20fixed%20Token-2022%20step%20list) · [Share on Reddit](https://www.reddit.com/submit?url=https%3A%2F%2Fgithub.com%2Fnirholas%2Ffixed-supply-launcher&title=fixed-supply-launcher%3A%20Hash%20token%20parameters%20into%20a%20JSON%20record%20with%20a%20fixed%20Token-2022%20step%20list)
 
 ## Built for AI agents too
 
